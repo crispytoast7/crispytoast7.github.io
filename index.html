@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retro Hoops has moved</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #14121f; color: #f4f4f4; font: 18px/1.4 ui-monospace, Menlo, monospace; display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+  main { max-width: 420px; padding: 24px 16px; text-align: center; }
+  h1 { color: #ffd23c; font-size: 26px; margin: 0 0 12px; }
+  p { margin: 10px 0; }
+  .dim { opacity: .7; font-size: 15px; }
+  a.btn, button { display: block; width: 100%; box-sizing: border-box; margin: 12px 0; padding: 14px; font: inherit; font-weight: bold; text-decoration: none; text-align: center;
+    background: #ff8c3c; color: #14121f; border: 0; border-bottom: 4px solid #a8501c; cursor: pointer; }
+  button.alt { background: #33304a; color: #f4f4f4; border-bottom-color: #1c1a2a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Retro Hoops has moved</h1>
+  <p>The game now lives at <b>retrohoops.austinf.me</b>.</p>
+  <p id="status">Looking for your save…</p>
+  <div id="actions"></div>
+  <p class="dim">Your save stays in this browser. Nothing is sent anywhere else.</p>
+</main>
+<script>
+const NEW = 'https://retrohoops.austinf.me/';
+const status = document.getElementById('status'), actions = document.getElementById('actions');
+function idbGet() {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open('retro-hoops', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onerror = () => res(null);
+      r.onsuccess = () => {
+        try { const g = r.result.transaction('kv').objectStore('kv').get('save'); g.onsuccess = () => res(g.result || null); g.onerror = () => res(null); }
+        catch { res(null); }
+      };
+    } catch { res(null); }
+  });
+}
+const parse = t => { try { const s = JSON.parse(t); return s && s.teams && s.players ? s : null; } catch { return null; } };
+async function zip(text) {
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function button(label, cls, fn) { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; actions.appendChild(b); }
+(async () => {
+  let a = null, b = null;
+  a = parse(await idbGet());
+  try { b = parse(localStorage.getItem('retro-hoops-save')); } catch {}
+  const save = [a, b].filter(Boolean).sort((x, y) => (y.savedAt || 0) - (x.savedAt || 0))[0];
+  const auto = location.search.includes('auto');
+  if (!save) {
+    // sent here by the new site to check: nothing here, so straight back
+    if (auto) { location.replace(NEW + '#noOldSave'); return; }
+    status.textContent = 'No save from the old site in this browser. If you played somewhere else (another browser, or the home-screen app), open this page there.';
+    const l = document.createElement('a'); l.className = 'btn'; l.href = NEW; l.textContent = 'Go to the game'; actions.appendChild(l);
+    return;
+  }
+  const team = save.teams && save.teams[save.userTeamId];
+  status.innerHTML = 'Found it: <b>' + (team ? team.city + ' ' + team.name : 'your club') + '</b>, season ' + save.year + '.';
+  const text = JSON.stringify(save);
+  if (auto) {
+    status.textContent = 'Bringing it over…';
+    try { location.replace(NEW + '#moveSave=' + await zip(text)); return; } catch { /* fall back to the buttons */ }
+  }
+  button('Move my save to the new site', '', async () => {
+    status.textContent = 'Packing it up…';
+    try { location.href = NEW + '#moveSave=' + await zip(text); }
+    catch { status.textContent = 'This browser could not pack it. Use the download below, then Settings › Import save on the new site.'; }
+  });
+  button('Download it as a file instead', 'alt', () => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const l = document.createElement('a'); l.href = url; l.download = 'retro-hoops-save.json'; document.body.appendChild(l); l.click(); l.remove();
+    status.textContent = 'Downloaded. On the new site: Settings › Import save, and pick this file.';
+  });
+})();
+</script>
+</body>
+</html>
